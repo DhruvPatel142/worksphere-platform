@@ -1,110 +1,68 @@
-# WorkSphere: Workflow Management System for MNC
+# WorkSphere | Workforce & project management
 
-WorkSphere is a centralized platform for managing employees, projects, tasks, workload, leave and organizational workflows across an MNC. It gives each role its own view of the work, from project creation and task assignment to leave approval, executive reporting and IT support.
+A manager approving time off needs to know which tasks overlap, who can cover the work, and who needs to hear about the decision. WorkSphere brings leave, project staffing and task discussions into one role-based application.
 
-**Live:** [worksphere-mnc.vercel.app](https://worksphere-mnc.vercel.app)
+[Watch the team demo](https://youtu.be/CDXc0z5f8kI) · [Presentation](docs/artifacts/WorkSphere_Final_Presentation.pdf) · [Design](docs/design/) · [Test reports](docs/testing/)
 
-## Contents
+## My contributions
 
-- [Features](#features)
-- [Roles](#roles)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Security](#security)
-- [Deployment](#deployment)
-- [Development](#development)
-- [Documentation](#documentation)
+I’m [Dhruv Patel](https://github.com/DhruvPatel142). This is my independent portfolio copy of our [team project](https://github.com/khanjanshah2006/Workflow-Management-For-MNC), based on [the submitted version](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/tree/489aa63a871ae3b3dad5d0389c97a800982d43d2). The original authors and commit history are preserved. The links below point to changes I authored in the team repository.
 
-## Features
+| Area | Engineering decision | Evidence |
+| --- | --- | --- |
+| Leave reviews | Scope the queue by reviewer, recheck quota at decision time and lock the request to handle competing decisions. | [Implementation](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/f6d39abdeaa557d75382f528a057ef009c7ab576) · [Tests](backend/tests/test_leave_decisions.py) |
+| Department teams | Promote a new lead and check for other active teams before demoting the previous lead. Audit both role changes. | [Role logic](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/8a1675bf23d961cd63ccfa6367b6db48dc2ff397) · [Tests](backend/tests/test_department_teams.py) |
+| Team workloads | Restrict roster access by team and replace the original empty task response with assigned work. | [Task query](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/219ccc4a6d4926bd7abb6fc8a03d05c0bd96662c) · [Roster tests](backend/tests/test_team_members.py) |
+| Task discussions | Check project access, preserve author details and route notifications to participants. | [Comment service](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/642a92abc1d284b2a164e6b7c5beafb2e48e8ccb) · [Tests](backend/tests/test_task_comments.py) |
+| Project lifecycle | Centralize allowed status transitions so invalid changes can be rejected consistently. | [Transition rules](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/35a8e1e4e1094d2d847e1bbbb445a63cb8e695e7) · [Tests](backend/tests/test_project_status.py) |
+| System testing | Address validation and team removal defects across the API and project screens. | [Backend](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/15bfd1ce79899f956f91784123544ca3e5ec099e) · [Frontend](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/commit/f80569b87d55ae1cbdadcc5bd3b8e6f887ddd818) |
 
-- **Projects and milestones:** create projects, define milestones and track status from planning through completion, with at-risk and overdue flags.
-- **Tasks and submissions:** assign tasks, track progress, collect submissions and route them through a review queue with resubmission.
-- **Teams and workload:** build teams, monitor each member's workload and reassign work when someone is on leave.
-- **Leave management:** request leave, check conflicts with scheduled tasks and milestones, and approve or reject through an HR and team-lead review queue. HR maintains leave types and policies.
-- **Client portal:** clients see their own projects and deliverables, and give feedback on them.
-- **Skill and workload proposals:** employees propose skill changes, which managers review.
-- **Support desk:** employees raise IT support tickets. IT triages, assigns and escalates them.
-- **Dashboards and reports:** role-based dashboards for each function, plus executive reports that can be exported.
-- **Notifications:** an in-app notification center for assignments, reviews, leave decisions and escalations.
-- **Audit log:** security-relevant and administrative actions are recorded and can be searched by administrators.
-- **Account security:** password rules, multi-factor authentication (TOTP) for administrators, and session handling with refresh tokens.
-- **Operations:** scheduled jobs for overdue and escalation checks, encrypted database backups, and a health endpoint for monitoring.
+## Follow a leave approval through the code
 
-## Roles
-
-WorkSphere is built around nine roles. Access is enforced on the server, not only in the interface.
-
-| Role | Primary responsibilities |
-|---|---|
-| Employee | View assigned tasks, update progress, submit work, request leave, raise support tickets |
-| Team Lead | Monitor team workload, assign and reassign tasks, review submissions, approve team leave |
-| Project Manager | Create projects, define milestones and tasks, staff projects, track risk |
-| HR Manager | Review leave requests, maintain leave types and policies, manage teams |
-| Client | View own projects and deliverables, give feedback |
-| MNC Executive | Organization-wide dashboards and executive reports |
-| IT Support | Triage and resolve support tickets |
-| System Administrator | System health, backups, anomaly alerts and escalated tickets |
-| Administrator | User accounts, roles, system parameters and the audit log |
-
-## Architecture
-
-```
-Browser ──HTTPS──► Vercel (React app, /api/* rewrite) ──► Render (FastAPI service) ──► PostgreSQL (Supabase)
+```mermaid
+flowchart LR
+    A[React review page] -->|PUT approve| B[FastAPI router]
+    B --> C[Review service]
+    C --> D[Repository]
+    D -->|Lock request| E[(PostgreSQL)]
+    C --> F[Decision, audit and notifications]
+    F --> E
 ```
 
-- **Frontend:** a single-page React application served by Vercel. A rewrite forwards `/api/*` to the backend, so the browser talks to one origin.
-- **Backend:** a FastAPI service with a layered design: routers for HTTP, services for business rules, and repositories for data access. Schema changes are managed with Alembic migrations.
-- **Database:** PostgreSQL. Uploaded files are stored in the database, so they survive restarts and redeploys.
-- **Scheduled jobs:** a GitHub Actions workflow calls the backend's job endpoints every three hours, protected by a shared token.
-- **Backups:** a nightly workflow dumps the `public` schema, encrypts it with GPG (AES-256), and uploads the encrypted file as an artifact.
+Suppose HR and a team lead both open the same pending request. The [router](backend/app/features/leave/review_router.py) passes the signed-in account to the [review service](backend/app/features/leave/review_service.py). The [repository](backend/app/features/leave/repository.py) requests a row lock. On PostgreSQL the second reviewer waits, then sees the committed status and receives an already-processed error. SQLite is useful for a local demo but cannot demonstrate this row lock.
 
-## Tech stack
+## Run a local demo
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, React Router, TanStack Query, Vite |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2 |
-| Database | PostgreSQL 17 (production); SQLite for local development |
-| Auth | JWT access tokens, refresh-token cookie, TOTP multi-factor authentication |
-| Reports | ReportLab (PDF) |
-| Testing | pytest, Node test runner, Playwright (end-to-end and accessibility), Postman / Newman |
-| CI and hosting | GitHub Actions, Vercel, Render, Supabase |
+Use Python 3.12, Node.js 24 and Bash. Start each terminal at the repository root. The local seed resets demo records, so use a dedicated SQLite file.
 
-## Security
+**Terminal 1 · FastAPI and SQLAlchemy**
 
-- Passwords are hashed with bcrypt. Password rules are enforced on creation and change.
-- Authorization is role-based and checked on every API route. Temporary elevated access grants are time-limited and recorded in the audit log.
-- Multi-factor authentication (TOTP) is required for administrator accounts in production.
-- Login attempts are rate-limited, and failed-login bursts raise an anomaly alert for system administrators.
-- The production service refuses to start with an insecure configuration: missing or weak JWT secret, or missing database and CORS settings.
-- Secrets are never committed. Configuration comes from environment variables, and CI passes secrets only to the steps that need them.
-- Database backups are encrypted before they leave the runner.
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-dev.txt
+export DATABASE_URL=sqlite:///wms_dev.db
+read -rsp "Choose a local demo password: " SEED_PASSWORD
+export SEED_PASSWORD
+python scripts/seed_rich_demo.py
+python -m uvicorn app.main:app --reload --port 8000
+```
 
-Report security issues to the project maintainers privately, not as a public issue.
+**Terminal 2 · React and Vite**
 
-## Deployment
+```bash
+cd frontend
+npm ci
+npm run dev -- --port 5173
+```
 
-Production runs in Singapore:
+Open [localhost:5173](http://localhost:5173) and sign in as `hr@company.com` with your local demo password. Open the leave queue, inspect a pending request and compare the review options with the team lead view using `john.teamlead@company.com`.
 
-| Component | Service | Address |
-|---|---|---|
-| Frontend | Vercel | [worksphere-mnc.vercel.app](https://worksphere-mnc.vercel.app) |
-| API | Render (Free plan) | `https://worksphere-api-ku9x.onrender.com` (health check: `/health`) |
-| Database | Supabase PostgreSQL | Managed; not publicly reachable without credentials |
+## Verification
 
-The Render Free plan sleeps after 15 minutes without traffic. The first request after a sleep can take up to a minute. Open `/health` before a demo.
+Run `TESTING=1 python -m pytest -q` from the backend with the virtual environment active. Run `npm test` and `npm run build` from the frontend. [Browser tests](frontend/e2e/) cover user interactions. The [testing reports](docs/testing/) describe earlier team runs.
 
-The step-by-step runbook covers the release flow, environment variables, the go-live checklist, rollback, backup restore and troubleshooting: [docs/reference/deployment.md](docs/reference/deployment.md).
+## Deployment context
 
-## Development
-
-Local setup, seeded demo data, test commands and the contribution workflow are documented on the [`develop` branch](https://github.com/khanjanshah2006/Workflow-Management-For-MNC/tree/develop). Development happens on `develop`. Only tested, reviewed changes reach `main`, and each release is merged into `main` through a pull request.
-
-## Documentation
-
-All project documentation lives in [docs/](docs/). Start with [docs/README.md](docs/README.md):
-
-- **Requirements:** functional and non-functional requirements, user stories, use cases and the sprint plan
-- **Design:** system design, object design and the design document
-- **Testing:** unit, white-box, black-box, GUI, mutation and non-functional test reports
-- **Reference:** database ER diagram, API collection, [deployment runbook](docs/reference/deployment.md) and [GitHub workflow](docs/reference/github-workflow.md)
+The team deployed React on Vercel, FastAPI on Render and PostgreSQL on Supabase. The [deployment guide](docs/reference/deployment.md) describes that environment. This copy retains pull request CI and disables the original scheduled jobs and database backup workflows.
